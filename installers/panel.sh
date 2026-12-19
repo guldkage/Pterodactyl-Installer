@@ -575,17 +575,24 @@ panel_install() {
 
     DISTRO_CODENAME=$(lsb_release -cs)
 
-    #if [[ "$DISTRO_CODENAME" == "trixie" ]]; then
-    #    DISTRO_CODENAME="bookworm"
-    #fi
+    REDIS_KEYRING="/usr/share/keyrings/redis-archive-keyring.gpg"
+    REDIS_LIST="/etc/apt/sources.list.d/redis.list"
+    REDIS_KEY_URL="https://packages.redis.io/keys/deb"
 
-    if [[ ! -f /usr/share/keyrings/redis-archive-keyring.gpg || ! -f /etc/apt/sources.list.d/redis.list ]]; then
-        echo "Adding Redis repository..."
-        curl -fsSL https://packages.redis.io/gpg | gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
-        echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | tee /etc/apt/sources.list.d/redis.list
+    echo "Adding Redis repository..."
+    REDIS_TMPKEY=$(mktemp)
+    if curl -fsSL "$REDIS_KEY_URL" -o "$REDIS_TMPKEY" \
+       && gpg --dearmor --yes -o "${REDIS_KEYRING}.new" "$REDIS_TMPKEY" \
+       && [[ -s "${REDIS_KEYRING}.new" ]]; then
+        mv -f "${REDIS_KEYRING}.new" "$REDIS_KEYRING"
+        chmod 644 "$REDIS_KEYRING"
+        echo "deb [signed-by=$REDIS_KEYRING] https://packages.redis.io/deb $DISTRO_CODENAME main" | tee "$REDIS_LIST"
     else
-        echo "Redis repository and key already exist, skipping."
+        rm -f "${REDIS_KEYRING}.new" "$REDIS_TMPKEY"
+        echo "[ERROR] Could not download a valid Redis key from $REDIS_KEY_URL"
+        exit 1
     fi
+    rm -f "$REDIS_TMPKEY"
     
     echo "Updating package lists..."
     if ! apt update -y; then
