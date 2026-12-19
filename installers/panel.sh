@@ -720,7 +720,7 @@ panel_install() {
 
 panel_summary(){
     clear
-    LATEST_VERSION=$(curl -s "https://api.github.com/repos/pterodactyl/panel/releases/latest" | grep -Po '"tag_name": "\K.*?(?=")')
+    LATEST_VERSION=$(curl -s "https://github.com/pterodactyl/panel/releases/download/v2.0.0/panel.tar.gz" | grep -Po '"tag_name": "\K.*?(?=")')
     echo ""
     echo "[!] Summary:"
     echo ""
