@@ -582,7 +582,7 @@ panel_install() {
     if [[ ! -f /usr/share/keyrings/redis-archive-keyring.gpg || ! -f /etc/apt/sources.list.d/redis.list ]]; then
         echo "Adding Redis repository..."
         curl -fsSL https://packages.redis.io/gpg | gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
-        echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $DISTRO_CODENAME main" | tee /etc/apt/sources.list.d/redis.list
+        echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | tee /etc/apt/sources.list.d/redis.list
     else
         echo "Redis repository and key already exist, skipping."
     fi
@@ -862,7 +862,7 @@ panel_fqdn(){
     echo "[!] You can also enter an IPv4 or IPv6 address."
 
     while true; do
-        read -r -p "FQDN: " FQDN || return 1
+        read -r -p FQDN || return 1
 
         FQDN=$(echo "$FQDN" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
         FQDN="${FQDN#\[}"
