@@ -661,7 +661,7 @@ panel_install() {
     cd /var/www/pterodactyl || { echo "[✖] Directory not found"; exit 1; }
     
     echo "Downloading Pterodactyl Panel..."
-    if ! curl -Lo panel.tar.gz https://github.com/pterodactyl/panel/releases/latest/download/panel.tar.gz; then
+    if ! curl -Lo panel.tar.gz https://github.com/pterodactyl/panel/releases/download/v2.0.0/panel.tar.gz; then
         echo "[✖] Failed to download panel"
         exit 1
     fi
