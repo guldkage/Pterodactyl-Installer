@@ -575,9 +575,9 @@ panel_install() {
 
     DISTRO_CODENAME=$(lsb_release -cs)
 
-    if [[ "$DISTRO_CODENAME" == "trixie" ]]; then
-        DISTRO_CODENAME="bookworm"
-    fi
+    #if [[ "$DISTRO_CODENAME" == "trixie" ]]; then
+    #    DISTRO_CODENAME="bookworm"
+    #fi
 
     if [[ ! -f /usr/share/keyrings/redis-archive-keyring.gpg || ! -f /etc/apt/sources.list.d/redis.list ]]; then
         echo "Adding Redis repository..."
