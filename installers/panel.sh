@@ -720,11 +720,25 @@ panel_install() {
 
 panel_summary(){
     clear
-    LATEST_VERSION=$(curl -s "https://github.com/pterodactyl/panel/releases/download/v2.0.0/panel.tar.gz" | grep -Po '"tag_name": "\K.*?(?=")')
+    local FALLBACK_VERSION="v2.0.0"
+    LATEST_VERSION=$(curl -fsSL --max-time 15 \
+        "https://api.github.com/repos/pterodactyl/panel/releases?per_page=30" \
+        | grep -Po '"tag_name": "\Kv2\.[0-9]+\.[0-9]+(?=")' \
+        | sort -V | tail -n 1)
+
+    if [[ -z "$LATEST_VERSION" ]]; then
+        echo "[!] Could not check GitHub for the newest version."
+        echo "    Using $FALLBACK_VERSION instead."
+        LATEST_VERSION="$FALLBACK_VERSION"
+    fi
+
+    local MASKED_PASSWORD
+    MASKED_PASSWORD=$(printf '%*s' "${#USERPASSWORD}" '' | tr ' ' '*')
+
     echo ""
     echo "[!] Summary:"
     echo ""
-    echo "    This will install Pterodactyl $LATEST_VERSION (latest)"
+    echo "    This will install Pterodactyl $LATEST_VERSION (newest stable 2.x)"
     echo ""
     echo "    Panel URL: $FQDN"
     echo "    Webserver: $WEBSERVER"
@@ -732,21 +746,28 @@ panel_summary(){
     echo "    Username: $USERNAME"
     echo "    First name: $FIRSTNAME"
     echo "    Last name: $LASTNAME"
-    echo "    Password: $(printf "%0.s*" $(seq 1 ${#USERPASSWORD}))"
+    echo "    Password: $MASKED_PASSWORD"
     echo ""
-    echo "    These credentials will be saved in a file called" 
-    echo "    panel_credentials.txt in root directory. (excluding your personal password)"
-    echo "" 
-    echo "    Do you want to start the installation? (Y/N)" 
-    read -r PANEL_INSTALLATION
+    echo "    These credentials will be saved in a file called"
+    echo "    /root/panel_credentials.txt (excluding your personal password)"
+    echo ""
 
-    if [[ "$PANEL_INSTALLATION" =~ [Yy] ]]; then
-        panel_install
-    fi
-    if [[ "$PANEL_INSTALLATION" =~ [Nn] ]]; then
-        echo "[!] Installation has been aborted."
-        exit 1
-    fi
+    while true; do
+        read -r -p "    Do you want to start the installation? (Y/N): " PANEL_INSTALLATION
+        case "$PANEL_INSTALLATION" in
+            [Yy]|[Yy][Ee][Ss])
+                panel_install
+                return
+                ;;
+            [Nn]|[Nn][Oo])
+                echo "[!] Installation has been aborted."
+                exit 1
+                ;;
+            *)
+                echo "[!] Please answer Y or N."
+                ;;
+        esac
+    done
 }
 
 panel_input(){
