@@ -813,64 +813,125 @@ panel_input(){
     done
 }
 
+# ---------- Hjælpefunktioner (læg dem OVER panel_fqdn) ----------
+is_ipv4(){
+    local ip="$1" octet
+    # Ingen foranstillede nuller (08 afvises), og hvert tal må højst være 255
+    [[ "$ip" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
+    for octet in "${BASH_REMATCH[@]:1}"; do
+        (( octet <= 255 )) || return 1
+    done
+    return 0
+}
+
+is_ipv6(){
+    [[ "$1" == *:*:* && "$1" =~ ^[0-9a-f:.]+$ && "$1" != *:::* ]]
+}
+
+is_domain(){
+    [[ ${#1} -le 253 && "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$ ]]
+}
+
+resolve_ipv4(){
+    local host="$1" result=""
+    if command -v dig >/dev/null 2>&1; then
+        result=$(dig +short +time=3 +tries=2 A "$host" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+    elif command -v getent >/dev/null 2>&1; then
+        result=$(getent ahostsv4 "$host" | awk '{print $1; exit}')
+    fi
+    echo "$result"
+}
+
+get_public_ipv4(){
+    local url ip
+    for url in "https://api.malthe.cc/checkip" "https://ifconfig.me/ip"; do
+        ip=$(curl -4 -fsS --max-time 5 "$url" 2>/dev/null | tr -d '[:space:]')
+        if is_ipv4 "$ip"; then
+            echo "$ip"
+            return 0
+        fi
+    done
+    return 1
+}
+
 panel_fqdn(){
     send_summary
-    echo "[!] Please enter FQDN. You will access the Panel with this."
-    echo "[!] Example: panel.yourdomain.dk."
-    read -r FQDN
-    FQDN=$(echo "$FQDN" | tr '[:upper:]' '[:lower:]')
-    [ -z "$FQDN" ] && echo "FQDN can't be empty." && return 1
 
-    if [[ "$FQDN" == "localhost" || "$FQDN" == "127.0.0.1" ]]; then
-        echo "[!] You cannot use 'localhost' or '127.0.0.1' as the FQDN."
-        return 1
+    echo "[!] Please enter the domain (FQDN) you will use to open the Panel."
+    echo "[!] Example: panel.yourdomain.dk"
+    echo "[!] You can also enter an IPv4 or IPv6 address."
+
+    while true; do
+        read -r -p "FQDN: " FQDN || return 1
+
+        FQDN=$(echo "$FQDN" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+        FQDN="${FQDN#\[}"
+        FQDN="${FQDN%\]}"
+        FQDN="${FQDN%.}"
+
+        if [[ -z "$FQDN" ]]; then
+            echo "[!] FQDN can't be empty."
+            continue
+        fi
+
+        if is_ipv4 "$FQDN" || is_ipv6 "$FQDN"; then
+            if [[ "$FQDN" == 127.* || "$FQDN" == "0.0.0.0" || "$FQDN" == "::1" || "$FQDN" == "::" ]]; then
+                echo "[!] You cannot use a loopback or empty address ($FQDN)."
+                continue
+            fi
+            echo "[+] IP address detected: $FQDN"
+            echo "[+] Skipping DNS check."
+            echo "[!] SSL (Let's Encrypt) will not be set up for an IP address."
+            SSLSTATUS=false
+            panel_ssl
+            return
+        fi
+
+        if [[ "$FQDN" == "localhost" ]]; then
+            echo "[!] You cannot use 'localhost' as the FQDN."
+            continue
+        fi
+
+        if ! is_domain "$FQDN"; then
+            echo "[!] '$FQDN' is not a valid domain name."
+            echo "[!] Use lowercase letters, digits, dots and hyphens, e.g. panel.yourdomain.dk"
+            echo "[!] Danish letters (æ, ø, å) must be written in punycode (xn--...)."
+            continue
+        fi
+
+        break
+    done
+
+    echo ""
+    echo "[+] Checking DNS for $FQDN ..."
+    DOMAIN_PANELCHECK=$(resolve_ipv4 "$FQDN")
+
+    echo "[+] Fetching public IPv4 of this server..."
+    IP_CHECK=$(get_public_ipv4) || IP_CHECK=""
+
+    if [[ -n "$IP_CHECK" ]]; then
+        echo "[+] Detected public IPv4: $IP_CHECK"
+    else
+        echo "[WARN] Could not fetch this server's public IPv4. Skipping the match check."
     fi
 
-    if [[ "$FQDN" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
-        echo "[!] You entered an IPv4 address, not a domain name."
-        echo "[!] SSL certificates won't work with IP addresses."
-        SSLSTATUS=false
-    else
-        if ! [[ "$FQDN" =~ ^[a-z0-9.-]+$ ]]; then
-            echo "[!] Invalid characters detected in FQDN."
-            echo "[!] Use only lowercase letters, digits, dots and hyphens."
+    if [[ -z "$DOMAIN_PANELCHECK" ]]; then
+        echo "[!] Could not find an IPv4 address (A record) for $FQDN."
+        echo "[!] The domain must point to this server before SSL can work."
+        read -r -p "Continue anyway? (y/N): " CONTINUE_ANYWAY
+        if [[ ! "$CONTINUE_ANYWAY" =~ ^[Yy] ]]; then
+            echo "[!] Aborted. Set up the DNS record and run the installer again."
             return 1
+        fi
+    else
+        echo "[+] $FQDN resolves to: $DOMAIN_PANELCHECK"
+        if [[ -n "$IP_CHECK" && "$DOMAIN_PANELCHECK" != "$IP_CHECK" ]]; then
+            echo "[WARN] $FQDN points to $DOMAIN_PANELCHECK, but this server is $IP_CHECK."
+            echo "[WARN] Normal if you use Cloudflare proxy (orange cloud) or a load balancer."
+            echo "[WARN] Otherwise the SSL certificate will probably fail."
         fi
     fi
 
-    echo ""
-    echo "[+] Fetching public IPv4..."
-    
-    PRIMARY_URL="https://api.malthe.cc/checkip"
-    SECONDARY_URL="https://ifconfig.me/ip"
-    
-    IP_CHECK=$(curl -4 -s --max-time 5 "$PRIMARY_URL")
-    
-    if [ -z "$IP_CHECK" ]; then
-        echo "[WARN] Primary resolver failed. Trying secondary..."
-        IP_CHECK=$(curl -4 -s --max-time 5 "$SECONDARY_URL")
-    fi
-
-    if [ -z "$IP_CHECK" ]; then
-        echo "[ERROR] Failed to retrieve public IPv4."
-        return 1
-    else
-        echo "[+] Detetcted Public IPv4: $IP_CHECK"
-    fi
-    
-    sleep 1s
-    DOMAIN_PANELCHECK=$(dig +short "$FQDN" | head -n 1)
-
-    if [ -z "$DOMAIN_PANELCHECK" ]; then
-        echo "[!] Could not resolve $FQDN to an IP."
-        echo "[!] If you run this locally and only using IP, ignore this."
-        echo "[!] Proceeding anyway in 10 seconds... Press CTRL+C to cancel."
-        sleep 10
-    fi
-
-    sleep 1s
-    echo "[+] $FQDN resolves to: $DOMAIN_PANELCHECK"
-    sleep 1s
     panel_ssl
 }
 
