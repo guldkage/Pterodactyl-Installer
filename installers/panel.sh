@@ -862,7 +862,7 @@ panel_fqdn(){
     echo "[!] You can also enter an IPv4 or IPv6 address."
 
     while true; do
-        read -r -p FQDN || return 1
+        read -r FQDN
 
         FQDN=$(echo "$FQDN" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
         FQDN="${FQDN#\[}"
